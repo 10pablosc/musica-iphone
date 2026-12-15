@@ -8,7 +8,7 @@ Reproductor web (PWA) para iPhone que reproduce, en modo aleatorio y con filtros
 ## Alcance aprobado (v1)
 1. **Inicio de sesión con Google** (GIS, `drive.readonly`). Sin sesión no se ve nada de la música.
 2. **Biblioteca**: lista de canciones (título, artista, año, género, categorías) leída de `library.json` en Drive; los ficheros se localizan listando la carpeta de Drive por nombre.
-3. **Reproducción** de MP3 desde Drive con peticiones Range; reproducir/pausar, siguiente, anterior, barra de progreso con arrastre, tiempo.
+3. **Reproducción** de MP3 desde Drive descargando la canción como blob (el audio de iOS no admite cabeceras de autorización) y descargando la siguiente por adelantado; reproducir/pausar, siguiente, anterior, barra de progreso con arrastre, tiempo.
 4. **Aleatorio sin repetir** (bolsa) respetando el filtro; anterior vuelve a la historia.
 5. **Filtros acumulados** como en el PC: categorías (Tranquilas, En español, …) Y épocas Y géneros; artistas desactivables. Vacío = todos.
 6. **Pantalla de iPhone**: pestañas inferiores (Inicio, Buscar, Biblioteca), mini-reproductor, reproductor a pantalla completa con carátula grande y degradado del color de la carátula, listas por categoría/época/género, buscador.

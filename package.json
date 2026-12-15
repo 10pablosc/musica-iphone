@@ -11,5 +11,7 @@
     "e2e": "node --test tests/e2e",
     "check": "npm run lint && npm test && npm run build"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
 }

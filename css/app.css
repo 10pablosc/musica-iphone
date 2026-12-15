@@ -74,7 +74,7 @@ h1, h2, h3, p { margin: 0; }
 .searchbox input:focus { box-shadow: 0 0 0 2px var(--accent2); }
 .searchbox svg { position: absolute; left: 16px; top: 13px; width: 22px; height: 22px; fill: var(--muted); }
 .searchbox .clear { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; color: var(--muted); font-size: 22px; }
-.empty { text-align: center; color: var(--muted); padding: 48px 20px; line-height: 1.5; }
+.empty { overflow-wrap: anywhere; text-align: center; color: var(--muted); padding: 48px 20px; line-height: 1.5; }
 
 /* library header + filters */
 .libhead { position: sticky; top: calc(var(--sat) * -1 - 16px); z-index: 5; margin: 0 -16px; padding: calc(var(--sat) + 12px) 16px 10px; background: linear-gradient(var(--bg) 85%, transparent); }

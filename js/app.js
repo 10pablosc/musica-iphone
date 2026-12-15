@@ -192,7 +192,7 @@ function searchView() {
     }
     const r = search(tracks, searchQ);
     if (!r.length) results.append(h('div', { class: 'empty' }, 'No hay resultados para «' + searchQ.trim().slice(0, 60) + '».', h('br'), 'Prueba con otra palabra.'));
-    else results.append(h('div', { class: 'count' }, h('span', {}, r.length + (r.length === 1 ? ' resultado' : ' resultados'))), r.slice(0, 100).map(trackRow));
+    else results.append(h('div', { class: 'count' }, h('span', {}, r.length + (r.length === 1 ? ' resultado' : ' resultados'))), ...r.slice(0, 100).map(trackRow));
   };
   input.addEventListener('input', draw);
   v.append(h('h1', { class: 'title' }, 'Buscar'), h('div', { class: 'searchbox' }, svg(ICON.search), input, clear), results);
