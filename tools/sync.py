@@ -91,10 +91,13 @@ def thumbnail(data: bytes, size: int = 320) -> bytes | None:
 
 
 def load_json(path: Path, default):
+    if not path.exists():
+        print(f"AVISO: no existe {path}; las canciones saldrán sin categorías.")
+        return default
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return default
+    except Exception as exc:  # a corrupt file must not silently wipe the categories in Drive
+        raise SystemExit(f"No puedo leer {path}: {exc}. No se escribe nada.")
 
 
 def main(argv: list[str] | None = None) -> int:

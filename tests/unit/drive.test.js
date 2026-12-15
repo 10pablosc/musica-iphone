@@ -60,3 +60,37 @@ test('missing folder gives a clear Spanish error', async () => {
   await s.signIn();
   await assert.rejects(s.init(), /No encuentro la carpeta/);
 });
+
+test('driveError gives Spanish messages per status', async () => {
+  const { driveError } = await import('../../js/drive.js');
+  assert.match(driveError(403).message, /permiso o cuota/);
+  assert.match(driveError(404).message, /ya no está/);
+  assert.match(driveError(0).message, /Sin conexión/);
+  assert.equal(driveError(429).status, 429);
+});
+
+test('concurrent signIn calls share one request and a prefetched song is downloaded once', async () => {
+  const { calls } = setup();
+  let requests = 0;
+  globalThis.window.google.accounts.oauth2.initTokenClient = () => ({ callback() {}, requestAccessToken() { requests++; setTimeout(() => this.callback({ access_token: 't', expires_in: 3600 }), 5); } });
+  globalThis.google = globalThis.window.google;
+  const { createDriveSource } = await import('../../js/drive.js');
+  const s = createDriveSource({ CLIENT_ID: 'id', SCOPE: 's', FOLDER_NAME: 'MusicaIphone' });
+  await Promise.all([s.signIn(true), s.signIn(true), s.signIn(true)]);
+  assert.equal(requests, 1);
+  const lib = await s.init();
+  const before = calls.filter((c) => c.url.includes('/files/A?alt=media')).length;
+  await Promise.all([s.audioUrl(lib.tracks[0]), s.audioUrl(lib.tracks[0])]);
+  assert.equal(calls.filter((c) => c.url.includes('/files/A?alt=media')).length - before, 1);
+});
+
+test('403 is reported as a friendly error and is not retried', async () => {
+  setup();
+  let n = 0;
+  globalThis.fetch = async () => { n++; return { ok: false, status: 403, json: async () => ({}) }; };
+  const { createDriveSource } = await import('../../js/drive.js');
+  const s = createDriveSource({ CLIENT_ID: 'id', SCOPE: 's', FOLDER_NAME: 'MusicaIphone' });
+  await s.signIn();
+  await assert.rejects(s.init(), /permiso o cuota/);
+  assert.equal(n, 1);
+});

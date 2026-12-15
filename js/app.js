@@ -72,7 +72,7 @@ function unlockAudio() { // iOS only lets an <audio> play later (after a downloa
   if (unlocked) return; unlocked = true;
   const m = audio.muted; audio.muted = true; audio.src = SILENT; audio.play().catch(() => {}).finally(() => { audio.muted = m || DEMO || params.get('mute') === '1'; });
 }
-let token = 0;
+let token = 0, failures = 0;
 async function playTrack(t, how = 'next') {
   if (!t) { toast('No hay canciones con este filtro'); return; }
   unlockAudio();
@@ -85,9 +85,14 @@ async function playTrack(t, how = 'next') {
   } catch (e) {
     if (my !== token) return;
     if (e?.name === 'NotAllowedError') { playing = false; toast('Toca ▶ para empezar'); }
-    else { toast('No se pudo cargar «' + t.title + '»'); loading = false; renderPlayer(); setTimeout(() => { if (my === token) next(); }, 1200); return; }
+    else {
+      failures++; loading = false; renderPlayer();
+      if (failures >= 3) { failures = 0; toast((e?.message || 'Error') + '. Pausado; toca una canción para reintentar.'); return; }
+      toast('No se pudo cargar «' + t.title + '». ' + (e?.message || ''));
+      setTimeout(() => { if (my === token) next(); }, 1200); return;
+    }
   }
-  loading = false; renderPlayer(); renderLists();
+  failures = 0; loading = false; renderPlayer(); renderLists();
   const ahead = queue.peek(pool()); if (ahead) source.audioUrl(ahead).catch(() => {}); // download the next one in advance
   colorOf(t).then((rgb) => { if (cur === t) applyColor(rgb); });
 }
@@ -96,9 +101,9 @@ function prev() { if (audio.currentTime > 4) { audio.currentTime = 0; return; } 
 function pickAndPlay(t) { queue.play(t.file); playTrack(t); }
 function shuffleAll() { queue.reset(); next(); }
 function togglePlay() { unlockAudio(); if (!cur) return shuffleAll(); if (audio.paused) audio.play().then(() => { playing = true; renderPlayer(); }).catch(() => {}); else { audio.pause(); } }
-audio.addEventListener('play', () => { playing = true; renderPlayer(); renderLists(); });
-audio.addEventListener('pause', () => { playing = false; renderPlayer(); renderLists(); });
-audio.addEventListener('ended', next);
+audio.addEventListener('play', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; playing = true; renderPlayer(); renderLists(); });
+audio.addEventListener('pause', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; playing = false; renderPlayer(); renderLists(); });
+audio.addEventListener('ended', () => { if (audio.src === SILENT) return; next(); });
 audio.addEventListener('timeupdate', updateProgress);
 audio.addEventListener('loadedmetadata', updateProgress);
 
@@ -228,16 +233,16 @@ function go(v) { view = v; renderView(); }
 // ---------- player (mini + full) ----------
 let mini, full, miniColor = null;
 function buildPlayers() {
-  mini = h('button', { class: 'mini hidden', id: 'mini', 'aria-label': 'Abrir reproductor', onclick: (e) => { if (e.target.closest('.ib')) return; openFull(); } });
+  mini = h('div', { class: 'mini hidden', id: 'mini', onclick: (e) => { if (e.target.closest('.ib')) return; openFull(); } });
   full = h('div', { class: 'full', id: 'full', role: 'dialog', 'aria-label': 'Reproductor' });
   document.body.append(mini, full);
 }
-const icBtn = (cls, icon, label, fn) => h('span', { class: cls, role: 'button', tabindex: '0', 'aria-label': label, onclick: (e) => { e.stopPropagation(); fn(); } }, svg(icon));
+const icBtn = (cls, icon, label, fn) => h('button', { class: cls, type: 'button', 'aria-label': label, onclick: (e) => { e.stopPropagation(); fn(); } }, svg(icon));
 function renderPlayer() {
   if (!cur) return;
   mini.classList.remove('hidden');
-  mini.replaceChildren(cover(cur), h('div', { class: 'meta' }, h('b', {}, cur.title), h('span', {}, cur.artist || '')),
-    loading ? h('span', { class: 'ib' }, h('div', { class: 'spin', style: 'border-color:#ffffff40;border-top-color:#fff' })) : icBtn('ib', playing ? ICON.pause : ICON.play, playing ? 'Pausar' : 'Reproducir', togglePlay),
+  mini.replaceChildren(cover(cur), h('button', { class: 'meta', type: 'button', 'aria-label': 'Abrir reproductor: ' + cur.title }, h('b', {}, cur.title), h('span', {}, cur.artist || '')),
+    loading ? h('span', { class: 'ib', role: 'status', 'aria-label': 'Cargando' }, h('div', { class: 'spin', style: 'border-color:#ffffff40;border-top-color:#fff' })) : icBtn('ib', playing ? ICON.pause : ICON.play, playing ? 'Pausar' : 'Reproducir', togglePlay),
     icBtn('ib', ICON.next, 'Siguiente', next), h('div', { class: 'prog' }, h('i', { id: 'miniprog' })));
   full.classList.toggle('paused', !playing);
   const scr = h('input', { type: 'range', id: 'scrub', min: 0, max: 1000, value: 0, 'aria-label': 'Posición' });

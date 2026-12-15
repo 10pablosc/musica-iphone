@@ -4,6 +4,16 @@ import { eraOf } from './logic.js';
 const API = 'https://www.googleapis.com/drive/v3';
 const GIS = 'https://accounts.google.com/gsi/client';
 
+export function driveError(status) {
+  const msg = status === 0 ? 'Sin conexión con Drive'
+    : status === 401 ? 'La sesión de Google ha caducado'
+    : status === 403 ? 'Drive no deja leer este archivo (permiso o cuota)'
+    : status === 404 ? 'La canción ya no está en Drive'
+    : status === 429 ? 'Drive va lento, inténtalo en un momento'
+    : 'Drive devolvió un error (' + status + ')';
+  const e = new Error(msg); e.status = status; return e;
+}
+
 export function createDriveSource(config) {
   let token = '';
   let tokenExp = 0;
@@ -23,9 +33,18 @@ export function createDriveSource(config) {
   });
 
   // Must be called from a tap (Safari blocks popups otherwise).
-  async function signIn(silent = false) {
+  let pending = null;
+  function signIn(silent = false) {
+    if (pending) return pending; // one sign-in at a time; concurrent callers share it
+    pending = doSignIn(silent).finally(() => { pending = null; });
+    return pending;
+  }
+  async function doSignIn(silent) {
     await loadGis();
-    return new Promise((ok, fail) => {
+    return new Promise((ok0, fail0) => {
+      const timer = setTimeout(() => fail0(new Error('Google no respondió. Toca para volver a entrar.')), silent ? 15000 : 120000);
+      const ok = (v) => { clearTimeout(timer); ok0(v); };
+      const fail = (v) => { clearTimeout(timer); fail0(v); };
       client = client || google.accounts.oauth2.initTokenClient({ client_id: config.CLIENT_ID, scope: config.SCOPE, callback: () => {} });
       client.callback = (r) => {
         if (r.error) return fail(new Error(r.error_description || r.error));
@@ -40,16 +59,22 @@ export function createDriveSource(config) {
 
   async function authFetch(url, opts = {}, retry = true) {
     if (!token || Date.now() > tokenExp) await signIn(true);
-    const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + token } });
+    let r;
+    for (let i = 0; ; i++) {
+      try { r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + token } }); }
+      catch { throw driveError(0); }
+      if ((r.status === 429 || r.status >= 500) && i < 2) { await new Promise((done) => setTimeout(done, 800 * 2 ** i)); continue; }
+      break;
+    }
     if (r.status === 401 && retry) { token = ''; return authFetch(url, opts, false); }
-    if (!r.ok) throw new Error('Drive ' + r.status);
+    if (!r.ok) throw driveError(r.status);
     return r;
   }
 
   async function list(q, fields = 'nextPageToken,files(id,name)') {
     let out = [], page = '';
     do {
-      const u = `${API}/files?q=${encodeURIComponent(q)}&fields=${encodeURIComponent(fields)}&pageSize=1000&spaces=drive${page ? '&pageToken=' + page : ''}`;
+      const u = `${API}/files?q=${encodeURIComponent(q)}&fields=${encodeURIComponent(fields)}&pageSize=1000&spaces=drive${page ? '&pageToken=' + encodeURIComponent(page) : ''}`;
       const j = await (await authFetch(u)).json();
       out = out.concat(j.files || []); page = j.nextPageToken || '';
     } while (page);
@@ -67,17 +92,25 @@ export function createDriveSource(config) {
     const libId = files.get('library.json');
     if (!libId) throw new Error('Falta library.json en la carpeta de Drive.');
     const lib = await (await authFetch(`${API}/files/${libId}?alt=media`)).json();
+    if (!Array.isArray(lib.tracks)) throw new Error('library.json no tiene el formato esperado. Ejecuta tools/sync.py otra vez.');
+    lib.cats = lib.cats || []; lib.eras = lib.eras || []; lib.genres = lib.genres || [];
     lib.tracks = lib.tracks.filter((t) => files.has(t.file)).map((t) => ({ ...t, era: t.era || eraOf(t.year) }));
     return lib;
   }
 
-  async function audioUrl(track) {
-    if (audioCache.has(track.file)) return audioCache.get(track.file);
-    const r = await authFetch(`${API}/files/${files.get(track.file)}?alt=media`);
-    const url = URL.createObjectURL(await r.blob());
-    audioCache.set(track.file, url);
-    while (audioCache.size > 4) { const k = audioCache.keys().next().value; URL.revokeObjectURL(audioCache.get(k)); audioCache.delete(k); }
-    return url;
+  const inflight = new Map(); // file -> promise, so a prefetched song is not downloaded twice
+  function audioUrl(track) {
+    if (audioCache.has(track.file)) return Promise.resolve(audioCache.get(track.file));
+    if (inflight.has(track.file)) return inflight.get(track.file);
+    const p = (async () => {
+      const r = await authFetch(`${API}/files/${files.get(track.file)}?alt=media`);
+      const url = URL.createObjectURL(await r.blob());
+      audioCache.set(track.file, url);
+      while (audioCache.size > 4) { const k = audioCache.keys().next().value; URL.revokeObjectURL(audioCache.get(k)); audioCache.delete(k); }
+      return url;
+    })().finally(() => inflight.delete(track.file));
+    inflight.set(track.file, p);
+    return p;
   }
 
   async function coverUrl(track) {
