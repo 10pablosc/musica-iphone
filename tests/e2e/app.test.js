@@ -130,3 +130,18 @@ test('stale saved filter values are ignored and cleaned on start', async () => {
   assert.ok(Number((await page.locator('#count').innerText()).match(/\d+/)[0]) > 30);
   assert.equal(await page.evaluate(() => { const f = JSON.parse(localStorage.getItem('mi.filter')); return f.cats.length + f.eras.length + f.genres.length + f.noArtists.length; }), 0);
 });
+
+test('home: several eras can be combined, and an era with a genre; tapping again removes it', async () => {
+  await fresh();
+  const rails = page.locator('.rail').first();
+  const chips = page.locator('section:has(h2:text("Por época")) .chipcard');
+  assert.ok((await chips.count()) >= 2);
+  await chips.nth(0).click(); await chips.nth(1).click();
+  assert.equal(await page.locator('section:has(h2:text("Por época")) .chipcard.on').count(), 2);
+  const g = page.locator('section:has(h2:text("Por género")) .chipcard').first();
+  await g.click();
+  assert.equal(await page.locator('.chipcard.on').count(), 3);
+  await g.click();
+  assert.equal(await page.locator('section:has(h2:text("Por género")) .chipcard.on').count(), 0);
+  void rails;
+});

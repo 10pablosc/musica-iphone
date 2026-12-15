@@ -181,13 +181,19 @@ const filterLine = () => h('div', { class: 'filtro-activo' }, filterActive() ? [
 // ---------- views ----------
 function greeting() { const hr = new Date().getHours(); return hr < 7 ? 'Buenas noches' : hr < 14 ? 'Buenos días' : hr < 21 ? 'Buenas tardes' : 'Buenas noches'; }
 
+function toggleFacet(kind, id) { // several eras/genres/categories can be combined; tap again to remove
+  const on = filter[kind].includes(id);
+  filter = { ...filter, [kind]: on ? filter[kind].filter((x) => x !== id) : [...filter[kind], id] };
+  changeFilter();
+}
+
 function homeView() {
   const v = h('div', { class: 'view', id: 'view' });
   v.append(h('div', { class: 'glow' }), h('h1', { class: 'title' }, greeting()), h('p', { class: 'sub' }, 'Tu música, donde estés'));
   v.append(h('button', { class: 'hero', id: 'shuffle', onclick: shuffleAll }, svg(ICON.shuffle), 'Reproducir aleatorio'), filterLine());
   const cats = facetCounts(tracks, emptyFilter(), lib.cats, lib.eras || ERAS, lib.genres);
-  v.append(h('section', { class: 'section' }, h('h2', {}, 'Tus categorías'), h('div', { class: 'grid' }, cats.cats.filter((c) => c.n).map((c) => h('button', { class: 'tile' + (filter.cats.length === 1 && filter.cats[0] === c.id ? ' on' : ''), style: 'background:' + tileBg(c.id), onclick: () => { filter = { ...emptyFilter(), cats: [c.id] }; saveFilter(); queue.reset(); renderView(); shuffleAll(); } }, c.label, h('small', {}, c.n + ' canciones'))))));
-  const rail = (title, items, kind) => h('section', { class: 'section' }, h('h2', {}, title), h('div', { class: 'rail' }, items.filter((o) => o.n).map((o) => h('button', { class: 'chipcard' + (filter[kind].length === 1 && filter[kind][0] === o.id ? ' on' : ''), onclick: () => { filter = { ...emptyFilter(), [kind]: [o.id] }; saveFilter(); queue.reset(); renderView(); shuffleAll(); } }, o.label, h('small', {}, o.n)))));
+  v.append(h('section', { class: 'section' }, h('h2', {}, 'Tus categorías'), h('div', { class: 'grid' }, cats.cats.filter((c) => c.n).map((c) => h('button', { class: 'tile' + (filter.cats.includes(c.id) ? ' on' : ''), style: 'background:' + tileBg(c.id), onclick: () => toggleFacet('cats', c.id) }, c.label, h('small', {}, c.n + ' canciones'))))));
+  const rail = (title, items, kind) => h('section', { class: 'section' }, h('h2', {}, title), h('div', { class: 'rail' }, items.filter((o) => o.n).map((o) => h('button', { class: 'chipcard' + (filter[kind].includes(o.id) ? ' on' : ''), onclick: () => toggleFacet(kind, o.id) }, o.label, h('small', {}, o.n)))));
   v.append(rail('Por época', cats.eras, 'eras'), rail('Por género', cats.genres, 'genres'));
   const pick = [...pool()].sort(() => Math.random() - 0.5).slice(0, 12);
   if (pick.length) v.append(h('section', { class: 'section' }, h('h2', {}, 'Para descubrir'), h('div', { class: 'rail' }, pick.map((t) => h('button', { class: 'card', onclick: () => pickAndPlay(t) }, cover(t), h('b', {}, t.title), h('span', {}, t.artist || ' '))))));
@@ -318,5 +324,5 @@ function boot() {
   renderView();
   document.body.dataset.ready = '1';
 }
-if (DEMO || !CONFIG.CLIENT_ID) { DEMO ? start() : loginScreen(); } else if (source.hasSession()) { loginScreen(); const b = document.getElementById('login'); if (b) b.textContent = 'Continuar'; } else loginScreen();
+if (DEMO || !CONFIG.CLIENT_ID) { DEMO ? start() : loginScreen(); } else if (source.hasToken?.()) start(true); else if (source.hasSession()) { loginScreen(); const b = document.getElementById('login'); if (b) b.textContent = 'Continuar'; } else loginScreen();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

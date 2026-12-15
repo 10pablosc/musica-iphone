@@ -22,6 +22,10 @@ export function driveError(status) {
 export function createDriveSource(config) {
   let token = '';
   let tokenExp = 0;
+  try { // reuse the last token if it is still valid (reopening the app within the hour needs no login)
+    const saved = JSON.parse(localStorage.getItem('mi.tok') || 'null');
+    if (saved && saved.t && saved.e > Date.now()) { token = saved.t; tokenExp = saved.e; }
+  } catch { /* ignore */ }
   let client = null;
   let folderId = '';
   const files = new Map(); // name -> id
@@ -40,6 +44,7 @@ export function createDriveSource(config) {
   // Must be called from a tap (Safari blocks popups otherwise).
   let pending = null;
   function signIn(silent = false) {
+    if (token && Date.now() < tokenExp) return Promise.resolve();
     if (pending) return pending; // one sign-in at a time; concurrent callers share it
     pending = doSignIn(silent).finally(() => { pending = null; });
     return pending;
@@ -55,6 +60,7 @@ export function createDriveSource(config) {
         if (r.error) return fail(new Error(r.error_description || r.error));
         token = r.access_token; tokenExp = Date.now() + (Number(r.expires_in) || 3600) * 1000 - 60000;
         localStorage.setItem('mi.signed', '1');
+        try { localStorage.setItem('mi.tok', JSON.stringify({ t: token, e: tokenExp })); } catch { /* ignore */ }
         ok();
       };
       client.error_callback = (e) => fail(new Error(LOGIN_ERRORS[e?.type] || 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.'));
@@ -71,7 +77,7 @@ export function createDriveSource(config) {
       if ((r.status === 429 || r.status >= 500) && i < 2) { await new Promise((done) => setTimeout(done, 800 * 2 ** i)); continue; }
       break;
     }
-    if (r.status === 401 && retry) { token = ''; return authFetch(url, opts, false); }
+    if (r.status === 401 && retry) { token = ''; localStorage.removeItem('mi.tok'); return authFetch(url, opts, false); }
     if (!r.ok) throw driveError(r.status);
     return r;
   }
@@ -144,5 +150,5 @@ export function createDriveSource(config) {
     return p;
   }
 
-  return { name: 'drive', signIn, init, audioUrl, coverUrl, stats: () => ({ bytes }), hasSession: () => localStorage.getItem('mi.signed') === '1', signOut() { const t = token; token = ''; localStorage.removeItem('mi.signed'); if (t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(t); } };
+  return { name: 'drive', signIn, init, audioUrl, coverUrl, stats: () => ({ bytes }), hasToken: () => !!token && Date.now() < tokenExp, hasSession: () => localStorage.getItem('mi.signed') === '1', signOut() { const t = token; token = ''; localStorage.removeItem('mi.signed'); localStorage.removeItem('mi.tok'); if (t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(t); } };
 }

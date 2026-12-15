@@ -22,3 +22,5 @@
 - Hallazgo: tras recargar hay que pulsar «Continuar» (Google no renueva la sesión sin un toque). No tiene arreglo desde la app.
 - Atajos de teclado en ordenador: Espacio = pausa/reproducir, Mayús+→ / Mayús+← = siguiente/anterior.
 - Nota: GitHub Pages cachea los archivos unos 10 min; tras publicar, el navegador puede tardar en coger la versión nueva.
+- Inicio: épocas, géneros y categorías se pueden combinar (tocar de nuevo quita). Ya no arranca música al tocar un filtro; se pulsa «Reproducir aleatorio».
+- Sesión: el token de Google (1 h) se guarda en localStorage; si reabres la app dentro de esa hora entra sin pedir nada. Pasada la hora hay que pulsar «Continuar» (Google no permite renovarlo sin un toque; arreglarlo del todo exigiría un servidor propio con el secreto del cliente).
