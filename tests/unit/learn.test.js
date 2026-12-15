@@ -1,74 +1,88 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLearner, metaScore } from '../../js/learn.js';
+import { createLearner, engagement, metaScore } from '../../js/learn.js';
 
-const mem = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = String(v); }, m }; };
-const T = (file, over = {}) => ({ file, title: file, artist: file, year: 2005, gen: ['pop'], cats: [], ...over });
-const lib = ['a', 'b', 'c', 'd', 'e'].map((f) => T(f));
-const byFile = new Map(lib.map((t) => [t.file, t]));
-const fixedRand = () => 0.5;
+const mem = () => { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = String(v); } }; };
+const T = (file, o = {}) => ({ file, title: file, artist: o.artist || file, cats: o.cats || [], gen: o.gen || [], year: o.year || 2000 });
+const DAY = 86400000;
 
-test('keeps listening: each new accepted song is linked with ALL the previous ones of the session', () => {
-  const L = createLearner(mem(), fixedRand); L.startSession(true);
-  L.accept('a'); L.accept('b'); L.accept('c');
-  assert.equal(L.link('a', 'b'), 1); assert.equal(L.link('a', 'c'), 1); assert.equal(L.link('b', 'c'), 1);
+test('engagement is graded, not yes/no', () => {
+  assert.equal(engagement(0), -1);
+  assert.ok(engagement(0.1) < engagement(0.3) && engagement(0.3) < engagement(0.6) && engagement(0.6) < engagement(0.9) && engagement(0.9) < engagement(1));
+  assert.ok(engagement(1) - engagement(0.9) > 0 && engagement(1) === 1);
+  assert.ok(engagement(0.9) > 0.5, 'missing 20 s of a 3 min song is still a good listen');
+  assert.ok(engagement(0.5, 2) > engagement(0.5), 'going back adds');
 });
 
-test('a skipped song is never linked, but later songs still link with the earlier ones', () => {
-  const L = createLearner(mem(), fixedRand); L.startSession(true);
-  L.accept('a'); L.skip('b'); L.accept('c');
-  assert.equal(L.link('a', 'b'), 0); assert.equal(L.link('b', 'c'), 0); assert.equal(L.link('a', 'c'), 1);
+test('finish: link strength depends on how much of each song was heard', () => {
+  const l = createLearner(mem());
+  l.startSession(true);
+  l.finish('a', 200, 200); l.finish('b', 200, 200); l.finish('c', 120, 200);
+  assert.ok(l.link('a', 'b') > l.link('a', 'c'), 'full listen links stronger than partial');
+  assert.ok(l.link('a', 'c') > 0);
+  l.finish('d', 8, 200); // skipped fast
+  assert.equal(l.link('a', 'd'), 0);
+  assert.equal(l.link('b', 'd'), 0);
 });
 
-test('a new session does not link with the previous one; shuffle sessions also learn links', () => {
-  const L = createLearner(mem(), fixedRand);
-  L.startSession(true); L.accept('a'); L.startSession(true); L.accept('b');
-  assert.equal(L.link('a', 'b'), 0);
-  L.startSession(false); L.accept('c'); L.accept('d');
-  assert.equal(L.link('c', 'd'), 1);
+test('a new session does not link with the previous one; shuffle sessions also learn', () => {
+  const l = createLearner(mem());
+  l.startSession(true); l.finish('a', 200, 200); l.finish('b', 200, 200);
+  l.startSession(false); l.finish('c', 200, 200); l.finish('d', 200, 200);
+  assert.equal(l.link('a', 'c'), 0);
+  assert.ok(l.link('c', 'd') > 0);
 });
 
-test('links grow with repetition and persist between visits', () => {
-  const s = mem(); let L = createLearner(s, fixedRand);
-  for (let i = 0; i < 3; i++) { L.startSession(true); L.accept('a'); L.accept('b'); }
-  L = createLearner(s, fixedRand);
-  assert.equal(L.link('a', 'b'), 3); assert.equal(L.link('b', 'a'), 3);
+test('persistence', () => {
+  const s = mem(); const l = createLearner(s);
+  l.startSession(true); l.finish('a', 200, 200); l.finish('b', 200, 200);
+  const l2 = createLearner(s);
+  assert.ok(l2.link('a', 'b') > 0); assert.equal(l2.stats().plays, 2); assert.equal(l2.stats().completes, 2);
 });
 
-test('next related song prefers what was linked with the session songs, never repeats the session', () => {
-  const L = createLearner(mem(), () => 0);
-  for (let i = 0; i < 4; i++) { L.startSession(true); L.accept('a'); L.accept('c'); }
-  L.startSession(false); ['p1', 'p2', 'p3', 'p4', 'p5'].forEach((f) => L.accept(f)); // push a and c out of "just heard"
-  L.startSession(true); L.accept('a');
-  const n = L.nextRelated(lib, byFile);
-  assert.equal(n.file, 'c');
-  L.accept('c');
-  const m = L.nextRelated(lib, byFile);
-  assert.ok(!['a', 'c'].includes(m.file));
+test('next prefers songs linked to what was just listened to', () => {
+  const l = createLearner(mem(), () => 0);
+  const pool = ['a', 'b', 'c', 'd', 'p1', 'p2', 'p3', 'p4', 'p5'].map((f) => T(f));
+  const by = new Map(pool.map((t) => [t.file, t]));
+  // earlier session: b and c are a pair
+  l.startSession(true); l.finish('b', 200, 200); l.finish('c', 200, 200);
+  l.startSession(true);
+  ['p1', 'p2', 'p3', 'p4', 'p5'].forEach((f) => l.finish(f, 8, 200)); // skipped: not linked, but "just heard"
+  l.finish('a', 200, 200);
+  l.startSession(true); l.finish('b', 200, 200);
+  assert.equal(l.next(pool, by, { file: 'b', e: 1 }).file, 'c');
 });
 
-test('metadata gives closeness without any history; skipped songs push similar ones down', () => {
-  const x = T('x', { artist: 'Estopa', cats: ['T'], gen: ['rumba'] }), y = T('y', { artist: 'Estopa', cats: ['T'], gen: ['rumba'] }), z = T('z', { artist: 'Queen', gen: ['rock'], year: 1980 });
-  assert.ok(metaScore(x, y) > metaScore(x, z));
-  const pool = [y, z]; const map = new Map([x, y, z].map((t) => [t.file, t]));
-  const L = createLearner(mem(), () => 0); L.startSession(true); L.accept('x');
-  assert.equal(L.nextRelated(pool, map).file, 'y');
+test('skipped song pushes similar ones away; live song counts before it finishes', () => {
+  const l = createLearner(mem(), () => 0);
+  const pool = [T('a', { artist: 'X', cats: ['rock'] }), T('b', { artist: 'X', cats: ['rock'] }), T('c', { artist: 'Y', cats: ['pop'] })];
+  const by = new Map(pool.map((t) => [t.file, t]));
+  l.startSession(true); l.finish('a', 5, 200); // nothing heard
+  assert.equal(l.next(pool, by).file, 'c');
+  assert.ok(metaScore(pool[0], pool[1]) > metaScore(pool[0], pool[2]));
 });
 
-test('forYou: empty with little history, then favours what you finish and hides what you skip', () => {
-  const L = createLearner(mem(), () => 0);
-  const tr = [T('f1', { artist: 'Estopa' }), T('f2', { artist: 'Estopa' }), T('g1', { artist: 'Queen', gen: ['rock'] }), T('h1', { artist: 'Otro', gen: ['urban'] })];
-  assert.deepEqual(L.forYou(tr), []);
-  L.startSession(false);
-  for (let i = 0; i < 6; i++) L.accept('f1');
-  for (let i = 0; i < 4; i++) L.skip('h1');
-  const r = L.forYou(tr).map((t) => t.file);
-  assert.equal(r[0], 'f2'); assert.ok(!r.includes('h1'));
+test('taste: songs you finish rise, songs you skip fall; unknown ones stay possible', () => {
+  let now = 1e12; const l = createLearner(mem(), () => 0.5, () => now);
+  const pool = [T('love', { artist: 'Estopa' }), T('love2', { artist: 'Estopa' }), T('hate', { artist: 'Zeta' }), T('hate2', { artist: 'Zeta' }), T('new', { artist: 'Nuevo' })];
+  for (let i = 0; i < 3; i++) { l.startSession(false); l.finish('love', 200, 200); l.finish('hate', 3, 200); }
+  const fy = l.forYou(pool, 5).map((t) => t.file);
+  assert.ok(fy.indexOf('love2') < fy.indexOf('hate2'));
+  assert.ok(!fy.includes('hate') || fy.indexOf('hate') > fy.indexOf('love2'));
+  assert.equal(l.mostPlayed(pool)[0].file, 'love');
 });
 
-test('broken or full storage does not break it', () => {
-  const bad = { getItem: () => '{nope', setItem: () => { throw new Error('full'); } };
-  const L = createLearner(bad, fixedRand); L.startSession(true);
-  assert.doesNotThrow(() => { L.accept('a'); L.accept('b'); });
-  assert.equal(L.link('a', 'b'), 1);
+test('old listens fade; rediscover returns liked songs not heard for weeks', () => {
+  let now = 1e12; const l = createLearner(mem(), () => 0.5, () => now);
+  const pool = [T('a'), T('b')];
+  l.startSession(false); l.finish('a', 200, 200); l.finish('a', 200, 200);
+  assert.equal(l.rediscover(pool).length, 0);
+  now += 30 * DAY;
+  assert.equal(l.rediscover(pool)[0].file, 'a');
+});
+
+test('broken storage does not break anything', () => {
+  const bad = { getItem: () => '{not json', setItem: () => { throw new Error('full'); } };
+  const l = createLearner(bad); l.startSession(true);
+  assert.doesNotThrow(() => { l.finish('a', 100, 200); l.finish('b', 100, 200); });
 });

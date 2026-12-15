@@ -1,7 +1,7 @@
 import { CONFIG } from './config.js';
 import { createDriveSource } from './drive.js';
 import { createDemoSource } from './demo.js';
-import { createLearner, ACCEPT_SECONDS } from './learn.js';
+import { createLearner } from './learn.js';
 import { filterTracks, emptyFilter, facetCounts, artistsIn, search, createQueue, formatTime, loadFilter, gradientFor, ERAS } from './logic.js';
 
 const params = new URLSearchParams(location.search);
@@ -23,6 +23,14 @@ const h = (tag, props = {}, ...kids) => {
   return e;
 };
 const svg = (d, vb = '0 0 24 24') => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', vb); s.setAttribute('aria-hidden', 'true'); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.append(p); return s; };
+function skipIcon(dir) { // circular arrow with "10"
+  const NS = 'http://www.w3.org/2000/svg', el = (n, a) => { const e = document.createElementNS(NS, n); Object.entries(a).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
+  const s = el('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  const g = el('g', dir > 0 ? { transform: 'translate(24 0) scale(-1 1)' } : {});
+  g.append(el('path', { d: 'M12 4.5a7.5 7.5 0 1 1-7.5 7.5', fill: 'none', stroke: '#fff', 'stroke-width': '1.8', 'stroke-linecap': 'round' }), el('path', { d: 'M12 1.2 7.8 4.5 12 7.8z' }));
+  const t = el('text', { x: '12', y: '15.4', 'text-anchor': 'middle', 'font-size': '8.5', 'font-weight': '700', fill: '#fff', 'font-family': 'system-ui,sans-serif' }); t.textContent = '10';
+  s.append(g, t); return s;
+}
 const ICON = {
   home: 'M12 3 3 10v11h6v-7h6v7h6V10z', search: 'M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z',
   lib: 'M4 4h3v16H4zm5 0h3v16H9zm5.5.5 3-1 4.5 15.5-3 1z', play: 'M8 5v14l11-7z', pause: 'M6 5h4v14H6zm8 0h4v14h-4z',
@@ -36,7 +44,7 @@ let lib = null, tracks = [], filter = loadFilter(localStorage.getItem('mi.filter
 let view = 'home', cur = null, playing = false, loading = false, fullOpen = false;
 const queue = createQueue();
 const learner = createLearner(localStorage);
-let byFile = new Map(), curStarted = false, curAccepted = false, upNext = null;
+let byFile = new Map(), curStarted = false, upNext = null, curListened = 0, curRewinds = 0, lastT = 0;
 const audio = new Audio(); audio.preload = 'auto'; audio.setAttribute('playsinline', '');
 if (params.get('mute') === '1' || DEMO) audio.muted = true; // tests and demo are always silent
 const saveFilter = () => localStorage.setItem('mi.filter', JSON.stringify(filter));
@@ -78,18 +86,22 @@ function unlockAudio() { // iOS only lets an <audio> play later (after a downloa
 let token = 0, failures = 0, prefetched = false, loadCtl = null;
 function maybePrefetch() { // saves mobile data: skipping around never downloads songs nobody listens to
   if (prefetched || !cur || !audio.duration || navigator.connection?.saveData) return;
-  if (audio.currentTime < 30 && audio.currentTime / audio.duration < 0.4) return;
+  if (audio.currentTime < 30 || audio.currentTime / audio.duration < 0.6) return; // only once the song is clearly being listened to
   prefetched = true;
   const ahead = upcoming(); if (ahead) source.audioUrl(ahead).catch(() => {});
 }
-function leaveCurrent() { if (cur && curStarted && !curAccepted) learner.skip(cur.file); curStarted = curAccepted = false; upNext = null; }
+function leaveCurrent() { // what you did with this song (how much you heard) is what the app learns from
+  if (cur && curStarted) learner.finish(cur.file, curListened, audio.duration, curRewinds);
+  curStarted = false; upNext = null;
+}
+const liveState = () => (cur && curStarted && audio.duration ? { file: cur.file, e: learner.engagement(curListened / audio.duration, curRewinds) } : null);
 function upcoming() { // the song that will follow (lets the app download it ahead of time)
-  if (!learner.session.on) return queue.peek(pool());
-  return (upNext = upNext || learner.nextRelated(pool(), byFile, cur ? [cur.file] : []));
+  return (upNext = upNext || learner.next(pool(), byFile, liveState()));
 }
 async function playTrack(t, how = 'next') {
   if (!t) { toast('No hay canciones con este filtro'); return; }
   if (cur !== t || curStarted) leaveCurrent();
+  curListened = 0; curRewinds = 0; lastT = 0;
   unlockAudio();
   const my = ++token;
   loadCtl?.abort(); loadCtl = new AbortController(); const signal = loadCtl.signal; // a skipped song stops downloading
@@ -113,14 +125,15 @@ async function playTrack(t, how = 'next') {
   colorOf(t).then((rgb) => { if (cur === t) applyColor(rgb); });
 }
 function next() {
-  let t;
-  if (learner.session.on) { const pre = upNext; leaveCurrent(); t = pre || learner.nextRelated(pool(), byFile, cur ? [cur.file] : []); if (t) queue.play(t.file); }
-  else t = queue.next(pool());
+  const pre = upNext; leaveCurrent();
+  const t = pre || learner.next(pool(), byFile);
+  if (t) queue.play(t.file);
   playTrack(t);
 }
 function prev() { if (audio.currentTime > 4) { audio.currentTime = 0; return; } const t = queue.prev(tracks); if (t) playTrack(t); else audio.currentTime = 0; }
 function pickAndPlay(t) { if (cur) leaveCurrent(); learner.startSession(true); queue.play(t.file); playTrack(t); }
 function shuffleAll() { if (cur) leaveCurrent(); learner.startSession(false); queue.reset(); next(); }
+function seekBy(sec) { if (!cur || !audio.duration) return; audio.currentTime = Math.max(0, Math.min(audio.duration - 0.2, audio.currentTime + sec)); updateProgress(); }
 function togglePlay() { unlockAudio(); if (!cur) return shuffleAll(); if (audio.paused) audio.play().then(() => { playing = true; renderPlayer(); }).catch(() => {}); else { audio.pause(); } }
 audio.addEventListener('play', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; playing = true; renderPlayer(); renderLists(); });
 audio.addEventListener('pause', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; playing = false; renderPlayer(); renderLists(); });
@@ -128,13 +141,14 @@ audio.addEventListener('ended', () => { if (audio.src === SILENT) return; next()
 document.addEventListener('keydown', (e) => { // keyboard shortcuts on the computer
   if (!cur || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea,select')) return;
   if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); togglePlay(); }
-  else if (e.key === 'ArrowRight' && e.shiftKey) { e.preventDefault(); next(); }
-  else if (e.key === 'ArrowLeft' && e.shiftKey) { e.preventDefault(); prev(); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); e.shiftKey ? next() : seekBy(10); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); e.shiftKey ? prev() : seekBy(-10); }
 });
-audio.addEventListener('playing', () => { if (audio.src !== SILENT) curStarted = true; });
+audio.addEventListener('playing', () => { if (audio.src !== SILENT && !curStarted) { curStarted = true; lastT = audio.currentTime; } });
+audio.addEventListener('seeking', () => { if (curStarted) { if (audio.currentTime < lastT - 2) curRewinds++; lastT = audio.currentTime; } }); // going back = you liked it
 audio.addEventListener('timeupdate', () => {
   updateProgress();
-  if (cur && curStarted && !curAccepted && audio.src !== SILENT && audio.currentTime >= Math.min(ACCEPT_SECONDS, (audio.duration || 60) * 0.5)) { curAccepted = true; learner.accept(cur.file); }
+  if (curStarted && audio.src !== SILENT && !audio.paused && !audio.seeking) { const d = audio.currentTime - lastT; if (d > 0 && d < 2) curListened += d; lastT = audio.currentTime; } // only time really heard (seeking forward does not count)
   maybePrefetch();
 });
 audio.addEventListener('loadedmetadata', updateProgress);
@@ -146,6 +160,7 @@ function setMediaSession(t) {
   const set = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} };
   set('play', () => audio.play()); set('pause', () => audio.pause()); set('nexttrack', next); set('previoustrack', prev);
   set('seekto', (d) => { if (d.seekTime != null) audio.currentTime = d.seekTime; });
+  set('seekbackward', () => seekBy(-10)); set('seekforward', () => seekBy(10));
 }
 
 // ---------- UI pieces ----------
@@ -214,8 +229,10 @@ function homeView() {
   v.append(h('section', { class: 'section' }, h('h2', {}, 'Tus categorías'), h('div', { class: 'grid' }, cats.cats.filter((c) => c.n).map((c) => h('button', { class: 'tile' + (filter.cats.includes(c.id) ? ' on' : ''), style: 'background:' + tileBg(c.id), onclick: () => toggleFacet('cats', c.id) }, c.label, h('small', {}, c.n + ' canciones'))))));
   const rail = (title, items, kind) => h('section', { class: 'section' }, h('h2', {}, title), h('div', { class: 'rail' }, items.filter((o) => o.n).map((o) => h('button', { class: 'chipcard' + (filter[kind].includes(o.id) ? ' on' : ''), onclick: () => toggleFacet(kind, o.id) }, o.label, h('small', {}, o.n)))));
   v.append(rail('Por época', cats.eras, 'eras'), rail('Por género', cats.genres, 'genres'));
-  const fy = learner.forYou(pool());
-  if (fy.length) v.append(h('section', { class: 'section' }, h('h2', {}, 'Para ti'), h('div', { class: 'rail' }, fy.map((t) => h('button', { class: 'card', onclick: () => pickAndPlay(t) }, cover(t), h('b', {}, t.title), h('span', {}, t.artist || ' '))))));
+  const cards = (title, list) => { if (list.length) v.append(h('section', { class: 'section' }, h('h2', {}, title), h('div', { class: 'rail' }, list.map((t) => h('button', { class: 'card', onclick: () => pickAndPlay(t) }, cover(t), h('b', {}, t.title), h('span', {}, t.artist || ' ')))))); };
+  cards('Para ti', learner.forYou(pool()));
+  cards('Lo que más escuchas', learner.mostPlayed(pool()));
+  cards('Vuelve a escuchar', learner.rediscover(pool()));
   const pick = [...pool()].sort(() => Math.random() - 0.5).slice(0, 12);
   if (pick.length) v.append(h('section', { class: 'section' }, h('h2', {}, 'Para descubrir'), h('div', { class: 'rail' }, pick.map((t) => h('button', { class: 'card', onclick: () => pickAndPlay(t) }, cover(t), h('b', {}, t.title), h('span', {}, t.artist || ' '))))));
   return v;
@@ -257,7 +274,7 @@ function libView() {
   const used = source.stats?.().bytes;
   if (used) v.append(h('p', { class: 'sub', style: 'margin-top:18px;text-align:center' }, 'Datos descargados en esta visita: ' + (used / 1048576).toFixed(1) + ' MB'));
   const st = learner.stats();
-  if (st.plays) v.append(h('p', { class: 'sub', style: 'margin-top:10px;text-align:center' }, 'He aprendido de ' + st.plays + ' escuchas. ', h('button', { class: 'link', onclick: () => { learner.reset(); renderView(); toast('He olvidado lo aprendido'); } }, 'Olvidar')));
+  if (st.plays) v.append(h('p', { class: 'sub', style: 'margin-top:10px;text-align:center' }, 'He aprendido de ' + st.plays + ' escuchas (' + st.completes + ' completas). ', h('button', { class: 'link', onclick: () => { learner.reset(); renderView(); toast('He olvidado lo aprendido'); } }, 'Olvidar')));
   return v;
 }
 
@@ -296,9 +313,9 @@ function renderPlayer() {
     h('div', { class: 'art' }, cover(cur)),
     h('div', { class: 'info' }, h('b', {}, cur.title), h('span', {}, cur.artist || 'Artista desconocido'), h('small', {}, [cur.year || '', ...(cur.cats || [])].filter(Boolean).join(' · '))),
     h('div', { class: 'scrub' }, scr, h('div', { class: 'times' }, h('span', { id: 'tcur' }, '0:00'), h('span', { id: 'tdur' }, '0:00'))),
-    h('div', { class: 'ctrls' }, h('button', { class: 'shuf on', 'aria-label': 'Aleatorio activado' }, svg(ICON.shuffle)), h('button', { 'aria-label': 'Anterior', id: 'prevbtn', onclick: prev }, svg(ICON.prev)),
+    h('div', { class: 'ctrls' }, h('button', { class: 'skip', id: 'backbtn', 'aria-label': 'Retroceder 10 segundos', onclick: () => seekBy(-10) }, skipIcon(-1)), h('button', { 'aria-label': 'Anterior', id: 'prevbtn', onclick: prev }, svg(ICON.prev)),
       h('button', { class: 'play', id: 'playbtn', 'aria-label': playing ? 'Pausar' : 'Reproducir', onclick: togglePlay }, loading ? h('div', { class: 'spin' }) : svg(playing ? ICON.pause : ICON.play)),
-      h('button', { 'aria-label': 'Siguiente', id: 'nextbtn', onclick: next }, svg(ICON.next)), h('span', { style: 'width:56px' })));
+      h('button', { 'aria-label': 'Siguiente', id: 'nextbtn', onclick: next }, svg(ICON.next)), h('button', { class: 'skip', id: 'fwdbtn', 'aria-label': 'Avanzar 10 segundos', onclick: () => seekBy(10) }, skipIcon(1))));
   updateProgress();
   applyColor(colors.get(cur.file) || null);
 }

@@ -26,3 +26,12 @@
 - Sesión: el token de Google (1 h) se guarda en localStorage; si reabres la app dentro de esa hora entra sin pedir nada. Pasada la hora hay que pulsar «Continuar» (Google no permite renovarlo sin un toque; arreglarlo del todo exigiría un servidor propio con el secreto del cliente).
 - Sincronización con el Drive: ya NO hay vigilante (se probó y se retiró). Ahora `Música\revisar.py` ejecuta `tools/sync.py` al terminar «Pasar aprobadas a Canciones». A mano: `py -3.13 tools/sync.py`.
 - Aprendizaje (js/learn.js, todo en el iPhone, localStorage `mi.learn`): sesión = desde que eliges una canción. Una canción se «acepta» al llevar 30 s (o la mitad si es corta) y se enlaza con TODAS las aceptadas antes en la sesión; una saltada no se enlaza y resta (suma `skips`). «Reproducir aleatorio» también enlaza (orden aleatorio dentro del filtro). Siguiente en sesión = relacionada (enlaces aprendidos x3 + metadatos: artista, categorías, género, época; penaliza repetir artista). Inicio muestra «Para ti» desde 5 escuchas. Biblioteca: «He aprendido de N escuchas · Olvidar». Pendiente: probar en iPhone real; el historial no pasa de un dispositivo a otro; se podría decaer con el tiempo.
+
+## Aprendizaje graduado + botones de 10 s
+- Ya no hay "sí/no a los 30 s": cada escucha tiene un *engagement* de -1 a +1 según la fracción realmente escuchada (el tiempo saltado con la barra no cuenta; completa > le faltan 20 s > un rato > salto inmediato; retroceder suma un poco). Menos de 5 s = salto.
+- Enlaces entre canciones de la misma sesión (elegir canción o aleatorio): fuerza = engagement A × engagement B, solo si ambas ≥ 0.15.
+- Se guarda por canción: nº escuchas, suma de engagement, completas, segundos, última vez, franja horaria (madrugada/mañana/tarde/noche). Las escuchas antiguas pierden peso (vida media 60 días).
+- Siguiente canción: radio = relacionadas primero; aleatorio con filtro = tus gustos primero (artista/género/época/categoría) y relacionadas después, con algo de variedad y bonus a lo nuevo.
+- Inicio: "Para ti", "Lo que más escuchas", "Vuelve a escuchar". Todo local (localStorage `mi.learn`, v2; el formato antiguo se ignora).
+- Botones ±10 s en el reproductor, flechas ←/→ del teclado y seekbackward/seekforward del Media Session (pantalla de bloqueo/coche).
+- Sin probar en iPhone real.
