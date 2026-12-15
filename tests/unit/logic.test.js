@@ -64,6 +64,12 @@ test('queue never repeats the same song back to back across bags', () => {
   for (let i = 0; i < 200; i++) { const t = q.next(lib); assert.notEqual(t.file, last); last = t.file; }
 });
 
+test('peek announces the song next() then plays', () => {
+  const q = createQueue();
+  for (let i = 0; i < 10; i++) { const p = q.peek(lib); assert.equal(q.next(lib).file, p.file); }
+  assert.equal(createQueue().peek([]), null);
+});
+
 test('queue with one song keeps playing it and with none returns null', () => {
   const q = createQueue();
   assert.equal(q.next([lib[0]]).file, 'a');

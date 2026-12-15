@@ -57,16 +57,21 @@ export function createQueue(rand = Math.random) {
   const history = [];
   let current = null;
   const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+  const fill = (pool) => {
+    const ok = new Set(pool.map((t) => t.file));
+    bag = bag.filter((f) => ok.has(f));
+    if (!bag.length) {
+      bag = shuffle([...ok]);
+      if (bag.length > 1 && bag[0] === current) bag.push(bag.shift());
+    }
+  };
   return {
     get current() { return current; },
     reset() { bag = []; },
+    // the song next() will return (lets the app download it ahead of time)
+    peek(pool) { fill(pool); return pool.find((t) => t.file === bag[0]) || null; },
     next(pool) {
-      const ok = new Set(pool.map((t) => t.file));
-      bag = bag.filter((f) => ok.has(f));
-      if (!bag.length) {
-        bag = shuffle([...ok]);
-        if (bag.length > 1 && bag[0] === current) bag.push(bag.shift());
-      }
+      fill(pool);
       const file = bag.shift();
       if (file === undefined) return null;
       if (current) { history.push(current); if (history.length > 50) history.shift(); }
