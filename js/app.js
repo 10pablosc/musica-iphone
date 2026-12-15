@@ -1,6 +1,7 @@
 import { CONFIG } from './config.js';
 import { createDriveSource } from './drive.js';
 import { createDemoSource } from './demo.js';
+import { createLearner, ACCEPT_SECONDS } from './learn.js';
 import { filterTracks, emptyFilter, facetCounts, artistsIn, search, createQueue, formatTime, loadFilter, gradientFor, ERAS } from './logic.js';
 
 const params = new URLSearchParams(location.search);
@@ -34,6 +35,8 @@ const ICON = {
 let lib = null, tracks = [], filter = loadFilter(localStorage.getItem('mi.filter'));
 let view = 'home', cur = null, playing = false, loading = false, fullOpen = false;
 const queue = createQueue();
+const learner = createLearner(localStorage);
+let byFile = new Map(), curStarted = false, curAccepted = false, upNext = null;
 const audio = new Audio(); audio.preload = 'auto'; audio.setAttribute('playsinline', '');
 if (params.get('mute') === '1' || DEMO) audio.muted = true; // tests and demo are always silent
 const saveFilter = () => localStorage.setItem('mi.filter', JSON.stringify(filter));
@@ -77,10 +80,16 @@ function maybePrefetch() { // saves mobile data: skipping around never downloads
   if (prefetched || !cur || !audio.duration || navigator.connection?.saveData) return;
   if (audio.currentTime < 30 && audio.currentTime / audio.duration < 0.4) return;
   prefetched = true;
-  const ahead = queue.peek(pool()); if (ahead) source.audioUrl(ahead).catch(() => {});
+  const ahead = upcoming(); if (ahead) source.audioUrl(ahead).catch(() => {});
+}
+function leaveCurrent() { if (cur && curStarted && !curAccepted) learner.skip(cur.file); curStarted = curAccepted = false; upNext = null; }
+function upcoming() { // the song that will follow (lets the app download it ahead of time)
+  if (!learner.session.on) return queue.peek(pool());
+  return (upNext = upNext || learner.nextRelated(pool(), byFile, cur ? [cur.file] : []));
 }
 async function playTrack(t, how = 'next') {
   if (!t) { toast('No hay canciones con este filtro'); return; }
+  if (cur !== t || curStarted) leaveCurrent();
   unlockAudio();
   const my = ++token;
   loadCtl?.abort(); loadCtl = new AbortController(); const signal = loadCtl.signal; // a skipped song stops downloading
@@ -103,10 +112,15 @@ async function playTrack(t, how = 'next') {
   prefetched = false; // the next song is downloaded later, once this one has really started to be listened to
   colorOf(t).then((rgb) => { if (cur === t) applyColor(rgb); });
 }
-function next() { const t = queue.next(pool()); playTrack(t); }
+function next() {
+  let t;
+  if (learner.session.on) { const pre = upNext; leaveCurrent(); t = pre || learner.nextRelated(pool(), byFile, cur ? [cur.file] : []); if (t) queue.play(t.file); }
+  else t = queue.next(pool());
+  playTrack(t);
+}
 function prev() { if (audio.currentTime > 4) { audio.currentTime = 0; return; } const t = queue.prev(tracks); if (t) playTrack(t); else audio.currentTime = 0; }
-function pickAndPlay(t) { queue.play(t.file); playTrack(t); }
-function shuffleAll() { queue.reset(); next(); }
+function pickAndPlay(t) { if (cur) leaveCurrent(); learner.startSession(true); queue.play(t.file); playTrack(t); }
+function shuffleAll() { if (cur) leaveCurrent(); learner.startSession(false); queue.reset(); next(); }
 function togglePlay() { unlockAudio(); if (!cur) return shuffleAll(); if (audio.paused) audio.play().then(() => { playing = true; renderPlayer(); }).catch(() => {}); else { audio.pause(); } }
 audio.addEventListener('play', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; playing = true; renderPlayer(); renderLists(); });
 audio.addEventListener('pause', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; playing = false; renderPlayer(); renderLists(); });
@@ -117,7 +131,12 @@ document.addEventListener('keydown', (e) => { // keyboard shortcuts on the compu
   else if (e.key === 'ArrowRight' && e.shiftKey) { e.preventDefault(); next(); }
   else if (e.key === 'ArrowLeft' && e.shiftKey) { e.preventDefault(); prev(); }
 });
-audio.addEventListener('timeupdate', () => { updateProgress(); maybePrefetch(); });
+audio.addEventListener('playing', () => { if (audio.src !== SILENT) curStarted = true; });
+audio.addEventListener('timeupdate', () => {
+  updateProgress();
+  if (cur && curStarted && !curAccepted && audio.src !== SILENT && audio.currentTime >= Math.min(ACCEPT_SECONDS, (audio.duration || 60) * 0.5)) { curAccepted = true; learner.accept(cur.file); }
+  maybePrefetch();
+});
 audio.addEventListener('loadedmetadata', updateProgress);
 
 function setMediaSession(t) {
@@ -195,6 +214,8 @@ function homeView() {
   v.append(h('section', { class: 'section' }, h('h2', {}, 'Tus categorías'), h('div', { class: 'grid' }, cats.cats.filter((c) => c.n).map((c) => h('button', { class: 'tile' + (filter.cats.includes(c.id) ? ' on' : ''), style: 'background:' + tileBg(c.id), onclick: () => toggleFacet('cats', c.id) }, c.label, h('small', {}, c.n + ' canciones'))))));
   const rail = (title, items, kind) => h('section', { class: 'section' }, h('h2', {}, title), h('div', { class: 'rail' }, items.filter((o) => o.n).map((o) => h('button', { class: 'chipcard' + (filter[kind].includes(o.id) ? ' on' : ''), onclick: () => toggleFacet(kind, o.id) }, o.label, h('small', {}, o.n)))));
   v.append(rail('Por época', cats.eras, 'eras'), rail('Por género', cats.genres, 'genres'));
+  const fy = learner.forYou(pool());
+  if (fy.length) v.append(h('section', { class: 'section' }, h('h2', {}, 'Para ti'), h('div', { class: 'rail' }, fy.map((t) => h('button', { class: 'card', onclick: () => pickAndPlay(t) }, cover(t), h('b', {}, t.title), h('span', {}, t.artist || ' '))))));
   const pick = [...pool()].sort(() => Math.random() - 0.5).slice(0, 12);
   if (pick.length) v.append(h('section', { class: 'section' }, h('h2', {}, 'Para descubrir'), h('div', { class: 'rail' }, pick.map((t) => h('button', { class: 'card', onclick: () => pickAndPlay(t) }, cover(t), h('b', {}, t.title), h('span', {}, t.artist || ' '))))));
   return v;
@@ -235,6 +256,8 @@ function libView() {
   else { v.append(h('button', { class: 'hero', onclick: shuffleAll, style: 'margin:6px 0 10px' }, svg(ICON.shuffle), 'Aleatorio')); [...list].sort((a, b) => (a.artist || '').localeCompare(b.artist || '', 'es') || a.title.localeCompare(b.title, 'es')).forEach((t) => v.append(trackRow(t))); }
   const used = source.stats?.().bytes;
   if (used) v.append(h('p', { class: 'sub', style: 'margin-top:18px;text-align:center' }, 'Datos descargados en esta visita: ' + (used / 1048576).toFixed(1) + ' MB'));
+  const st = learner.stats();
+  if (st.plays) v.append(h('p', { class: 'sub', style: 'margin-top:10px;text-align:center' }, 'He aprendido de ' + st.plays + ' escuchas. ', h('button', { class: 'link', onclick: () => { learner.reset(); renderView(); toast('He olvidado lo aprendido'); } }, 'Olvidar')));
   return v;
 }
 
@@ -313,6 +336,7 @@ async function start(silent) {
   } catch (e) { loginScreen(DEMO ? String(e.message) : (e.message || 'No se pudo entrar')); }
 }
 function boot() {
+  byFile = new Map(tracks.map((t) => [t.file, t]));
   root.replaceChildren(); buildPlayers(); root.append(tabbar());
   // drop saved filter values that no longer exist in the library
   filter.cats = filter.cats.filter((c) => c === '' || lib.cats.includes(c));

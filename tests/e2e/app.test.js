@@ -145,3 +145,27 @@ test('home: several eras can be combined, and an era with a genre; tapping again
   assert.equal(await page.locator('section:has(h2:text("Por género")) .chipcard.on').count(), 0);
   void rails;
 });
+
+test('learning: listening on links songs with all the previous ones; a skipped song is not linked', async () => {
+  await fresh();
+  const links = () => page.evaluate(() => JSON.parse(localStorage.getItem('mi.learn') || '{"links":{}}').links);
+  const title = () => page.locator('#mini .meta b').innerText();
+  await page.tap('nav [data-tab="lib"]');
+  await page.locator('.row').nth(3).tap(); // picks a song: starts a "related songs" session
+  await page.waitForSelector('#mini:not(.hidden)');
+  const a = await title();
+  await page.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('mi.learn') || '{"plays":{}}').plays).length === 1, null, { timeout: 20000 });
+  await page.evaluate(() => document.querySelector('#mini [aria-label="Siguiente"]')?.click());
+  await page.waitForFunction((t) => document.querySelector('#mini .meta b')?.textContent !== t, a);
+  const b = await title();
+  await page.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem('mi.learn')).plays).length === 2, null, { timeout: 20000 });
+  assert.equal(Object.keys(await links()).length, 1, 'a and b linked');
+  await page.evaluate(() => document.querySelector('#mini [aria-label="Siguiente"]')?.click()); // c
+  await page.waitForFunction((t) => document.querySelector('#mini .meta b')?.textContent !== t, b);
+  await page.waitForTimeout(800);
+  await page.evaluate(() => document.querySelector('#mini [aria-label="Siguiente"]')?.click()); // skip c quickly
+  await page.waitForTimeout(500);
+  assert.equal(Object.keys(await links()).length, 1, 'skipped song adds no link');
+  const skips = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('mi.learn')).skips).length);
+  assert.equal(skips, 1);
+});

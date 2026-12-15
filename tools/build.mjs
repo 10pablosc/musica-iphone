@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const shell = ['index.html', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/drive.js', 'js/demo.js', 'js/config.js', 'manifest.webmanifest'];
+const shell = ['index.html', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/learn.js', 'js/drive.js', 'js/demo.js', 'js/config.js', 'manifest.webmanifest'];
 const hash = crypto.createHash('sha1');
 for (const f of shell) {
   const p = path.join(root, f);
