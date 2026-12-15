@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 // Fake browser + Google + Drive so the real js/drive.js runs end to end without network.
-function setup({ failFirst401 = false } = {}) {
+function setup({ failFirst401 = false, accents = false } = {}) {
   const store = {};
   globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
   const calls = [];
@@ -18,9 +18,9 @@ function setup({ failFirst401 = false } = {}) {
     if (first) { first = false; return json({}, 401); }
     const u = decodeURIComponent(String(url));
     if (u.includes("name='MusicaIphone'")) return json({ files: [{ id: 'F', name: 'MusicaIphone' }] });
-    if (u.includes("'F' in parents")) return json({ files: [{ id: 'L', name: 'library.json' }, { id: 'A', name: 'a.mp3' }, { id: 'CF', name: 'covers' }] });
+    if (u.includes("'F' in parents")) return json({ files: [{ id: 'L', name: 'library.json' }, { id: 'A', name: accents ? 'a\u00e1.mp3' : 'a.mp3' }, { id: 'CF', name: 'covers' }] });
     if (u.includes("'CF' in parents")) return json({ files: [{ id: 'C1', name: 'c1.jpg' }] });
-    if (u.includes('/files/L?alt=media')) return json({ cats: ['X'], eras: [], genres: [], tracks: [{ file: 'a.mp3', title: 'A', year: 1995, cover: 'c1.jpg' }, { file: 'gone.mp3', title: 'G' }] });
+    if (u.includes('/files/L?alt=media')) return json({ cats: ['X'], eras: [], genres: [], tracks: [{ file: accents ? 'a\u0061\u0301.mp3' : 'a.mp3', title: 'A', year: 1995, cover: 'c1.jpg' }, { file: 'gone.mp3', title: 'G' }] });
     if (u.includes('alt=media')) return json({});
     return json({}, 404);
   };
@@ -93,4 +93,37 @@ test('403 is reported as a friendly error and is not retried', async () => {
   await s.signIn();
   await assert.rejects(s.init(), /permiso o cuota/);
   assert.equal(n, 1);
+});
+
+test('a song whose accent is spelled differently in Drive and in library.json is still found', async () => {
+  setup({ accents: true });
+  const { createDriveSource } = await import('../../js/drive.js');
+  const s = createDriveSource({ CLIENT_ID: 'id', SCOPE: 's', FOLDER_NAME: 'MusicaIphone' });
+  await s.signIn();
+  const lib = await s.init();
+  assert.equal(lib.tracks.length, 1);
+  assert.equal(await s.audioUrl(lib.tracks[0]), 'blob:fake');
+});
+
+test('a skipped song can be cancelled mid-download and downloaded again later', async () => {
+  setup();
+  const base = globalThis.fetch;
+  globalThis.fetch = (url, opts = {}) => {
+    if (!String(url).includes('/files/A?alt=media')) return base(url, opts);
+    return new Promise((ok, fail) => {
+      const abort = () => fail(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+      if (opts.signal?.aborted) return abort();
+      opts.signal?.addEventListener('abort', abort);
+      if (!opts.signal) ok({ ok: true, status: 200, blob: async () => new Blob(['x']) });
+    });
+  };
+  const { createDriveSource } = await import('../../js/drive.js');
+  const s = createDriveSource({ CLIENT_ID: 'id', SCOPE: 's', FOLDER_NAME: 'MusicaIphone' });
+  await s.signIn();
+  const lib = await s.init();
+  const ctl = new AbortController();
+  const p = s.audioUrl(lib.tracks[0], ctl.signal);
+  ctl.abort();
+  await assert.rejects(p, { name: 'AbortError' });
+  assert.equal(await s.audioUrl(lib.tracks[0]), 'blob:fake');
 });

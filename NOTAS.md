@@ -13,3 +13,8 @@
 - Ordenador (≥900 px): barra lateral a la izquierda, contenido ancho con rejilla adaptable, reproductor en barra inferior, reproductor completo centrado y los selectores como ventana central. 700–899 px conserva la columna centrada. Móvil sin cambios.
 - Datos: la siguiente canción ya no se descarga al empezar la actual, sino cuando llevas 30 s o el 40 % (no se gastan datos si saltas). Respeta «Ahorro de datos» del navegador (no la pre-descarga). Las carátulas se piden como máximo 4 a la vez y sin repetir. La biblioteca muestra los MB descargados en la visita.
 - No aplicado: Safari de iPhone no expone el tipo de red, así que no se puede distinguir Wi-Fi de datos móviles; no se pregunta nada al usuario.
+
+## Prueba con el Drive real (inicio de sesión del usuario en el navegador del panel)
+- Funciona: login, 391 de 392 canciones, carátulas, reproducción (~2 s hasta sonar), barra de progreso.
+- Fallo 1 (arreglado): «Tengo un Ángel - Alex Rodríguez» no aparecía porque la tilde está escrita distinta en Drive y en library.json. Ahora se normalizan (NFC). Con test.
+- Fallo 2 (arreglado): al saltar 6 canciones seguidas se descargaban las 6 enteras (~6 MB cada una). Ahora la descarga de una canción saltada se cancela (AbortController). Con test.

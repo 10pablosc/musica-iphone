@@ -72,7 +72,7 @@ function unlockAudio() { // iOS only lets an <audio> play later (after a downloa
   if (unlocked) return; unlocked = true;
   const m = audio.muted; audio.muted = true; audio.src = SILENT; audio.play().catch(() => {}).finally(() => { audio.muted = m || DEMO || params.get('mute') === '1'; });
 }
-let token = 0, failures = 0, prefetched = false;
+let token = 0, failures = 0, prefetched = false, loadCtl = null;
 function maybePrefetch() { // saves mobile data: skipping around never downloads songs nobody listens to
   if (prefetched || !cur || !audio.duration || navigator.connection?.saveData) return;
   if (audio.currentTime < 30 && audio.currentTime / audio.duration < 0.4) return;
@@ -83,9 +83,10 @@ async function playTrack(t, how = 'next') {
   if (!t) { toast('No hay canciones con este filtro'); return; }
   unlockAudio();
   const my = ++token;
+  loadCtl?.abort(); loadCtl = new AbortController(); const signal = loadCtl.signal; // a skipped song stops downloading
   cur = t; loading = true; playing = false; renderPlayer(); setMediaSession(t);
   try {
-    const url = await source.audioUrl(t);
+    const url = await source.audioUrl(t, signal);
     if (my !== token) return;
     audio.src = url; await audio.play(); playing = true;
   } catch (e) {

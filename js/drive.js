@@ -62,7 +62,7 @@ export function createDriveSource(config) {
     let r;
     for (let i = 0; ; i++) {
       try { r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + token } }); }
-      catch { throw driveError(0); }
+      catch (e) { if (e?.name === 'AbortError') throw e; throw driveError(0); }
       if ((r.status === 429 || r.status >= 500) && i < 2) { await new Promise((done) => setTimeout(done, 800 * 2 ** i)); continue; }
       break;
     }
@@ -86,25 +86,28 @@ export function createDriveSource(config) {
     if (!f.length) throw new Error(`No encuentro la carpeta «${config.FOLDER_NAME}» en tu Drive. Ejecuta tools/sync.py en el PC.`);
     folderId = f[0].id;
     const children = await list(`'${folderId}' in parents and trashed=false`);
-    children.forEach((c) => files.set(c.name, c.id));
+    const nfc = (x) => String(x || '').normalize('NFC'); // Drive and library.json may spell accents differently (á vs a+´)
+    children.forEach((c) => files.set(nfc(c.name), c.id));
     const cf = children.find((c) => c.name === 'covers');
-    if (cf) { coverFolderId = cf.id; (await list(`'${cf.id}' in parents and trashed=false`)).forEach((c) => covers.set(c.name, c.id)); }
+    if (cf) { coverFolderId = cf.id; (await list(`'${cf.id}' in parents and trashed=false`)).forEach((c) => covers.set(nfc(c.name), c.id)); }
     const libId = files.get('library.json');
     if (!libId) throw new Error('Falta library.json en la carpeta de Drive.');
     const lib = await (await authFetch(`${API}/files/${libId}?alt=media`)).json();
     if (!Array.isArray(lib.tracks)) throw new Error('library.json no tiene el formato esperado. Ejecuta tools/sync.py otra vez.');
     lib.cats = lib.cats || []; lib.eras = lib.eras || []; lib.genres = lib.genres || [];
-    lib.tracks = lib.tracks.filter((t) => files.has(t.file)).map((t) => ({ ...t, era: t.era || eraOf(t.year) }));
+    lib.tracks = lib.tracks.map((t) => ({ ...t, file: nfc(t.file), cover: t.cover ? nfc(t.cover) : t.cover })).filter((t) => files.has(t.file)).map((t) => ({ ...t, era: t.era || eraOf(t.year) }));
     return lib;
   }
 
   let bytes = 0; // downloaded in this visit, shown in the library
   const inflight = new Map(); // file -> promise, so a prefetched song is not downloaded twice
-  function audioUrl(track) {
+  function audioUrl(track, signal) { // `signal` lets the player cancel a download nobody is waiting for (skipped song)
     if (audioCache.has(track.file)) return Promise.resolve(audioCache.get(track.file));
-    if (inflight.has(track.file)) return inflight.get(track.file);
+    if (inflight.has(track.file)) {
+      return inflight.get(track.file).catch((e) => { if (e?.name === 'AbortError' && !signal?.aborted) return audioUrl(track, signal); throw e; });
+    }
     const p = (async () => {
-      const r = await authFetch(`${API}/files/${files.get(track.file)}?alt=media`);
+      const r = await authFetch(`${API}/files/${files.get(track.file)}?alt=media`, { signal });
       const blob = await r.blob(); bytes += blob.size;
       const url = URL.createObjectURL(blob);
       audioCache.set(track.file, url);
