@@ -98,13 +98,15 @@ export function createDriveSource(config) {
     return lib;
   }
 
+  let bytes = 0; // downloaded in this visit, shown in the library
   const inflight = new Map(); // file -> promise, so a prefetched song is not downloaded twice
   function audioUrl(track) {
     if (audioCache.has(track.file)) return Promise.resolve(audioCache.get(track.file));
     if (inflight.has(track.file)) return inflight.get(track.file);
     const p = (async () => {
       const r = await authFetch(`${API}/files/${files.get(track.file)}?alt=media`);
-      const url = URL.createObjectURL(await r.blob());
+      const blob = await r.blob(); bytes += blob.size;
+      const url = URL.createObjectURL(blob);
       audioCache.set(track.file, url);
       while (audioCache.size > 4) { const k = audioCache.keys().next().value; URL.revokeObjectURL(audioCache.get(k)); audioCache.delete(k); }
       return url;
@@ -113,16 +115,26 @@ export function createDriveSource(config) {
     return p;
   }
 
-  async function coverUrl(track) {
-    if (!track.cover || !covers.has(track.cover)) return null;
-    if (coverCache.has(track.cover)) return coverCache.get(track.cover);
-    try {
-      const r = await authFetch(`${API}/files/${covers.get(track.cover)}?alt=media`);
-      const url = URL.createObjectURL(await r.blob());
-      coverCache.set(track.cover, url);
-      return url;
-    } catch { return null; }
+  const coverInflight = new Map(); let active = 0; const waiting = [];
+  const slot = () => new Promise((ok) => { if (active < 4) { active++; ok(); } else waiting.push(ok); });
+  const release = () => { const n = waiting.shift(); if (n) n(); else active--; };
+  function coverUrl(track) { // at most 4 covers downloading at once, and never the same one twice
+    if (!track.cover || !covers.has(track.cover)) return Promise.resolve(null);
+    if (coverCache.has(track.cover)) return Promise.resolve(coverCache.get(track.cover));
+    if (coverInflight.has(track.cover)) return coverInflight.get(track.cover);
+    const p = (async () => {
+      await slot();
+      try {
+        const r = await authFetch(`${API}/files/${covers.get(track.cover)}?alt=media`);
+        const blob = await r.blob(); bytes += blob.size;
+        const url = URL.createObjectURL(blob);
+        coverCache.set(track.cover, url);
+        return url;
+      } catch { return null; } finally { release(); }
+    })().finally(() => coverInflight.delete(track.cover));
+    coverInflight.set(track.cover, p);
+    return p;
   }
 
-  return { name: 'drive', signIn, init, audioUrl, coverUrl, hasSession: () => localStorage.getItem('mi.signed') === '1', signOut() { const t = token; token = ''; localStorage.removeItem('mi.signed'); if (t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(t); } };
+  return { name: 'drive', signIn, init, audioUrl, coverUrl, stats: () => ({ bytes }), hasSession: () => localStorage.getItem('mi.signed') === '1', signOut() { const t = token; token = ''; localStorage.removeItem('mi.signed'); if (t && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(t); } };
 }

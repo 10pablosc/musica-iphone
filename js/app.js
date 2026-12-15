@@ -72,7 +72,13 @@ function unlockAudio() { // iOS only lets an <audio> play later (after a downloa
   if (unlocked) return; unlocked = true;
   const m = audio.muted; audio.muted = true; audio.src = SILENT; audio.play().catch(() => {}).finally(() => { audio.muted = m || DEMO || params.get('mute') === '1'; });
 }
-let token = 0, failures = 0;
+let token = 0, failures = 0, prefetched = false;
+function maybePrefetch() { // saves mobile data: skipping around never downloads songs nobody listens to
+  if (prefetched || !cur || !audio.duration || navigator.connection?.saveData) return;
+  if (audio.currentTime < 30 && audio.currentTime / audio.duration < 0.4) return;
+  prefetched = true;
+  const ahead = queue.peek(pool()); if (ahead) source.audioUrl(ahead).catch(() => {});
+}
 async function playTrack(t, how = 'next') {
   if (!t) { toast('No hay canciones con este filtro'); return; }
   unlockAudio();
@@ -93,7 +99,7 @@ async function playTrack(t, how = 'next') {
     }
   }
   failures = 0; loading = false; renderPlayer(); renderLists();
-  const ahead = queue.peek(pool()); if (ahead) source.audioUrl(ahead).catch(() => {}); // download the next one in advance
+  prefetched = false; // the next song is downloaded later, once this one has really started to be listened to
   colorOf(t).then((rgb) => { if (cur === t) applyColor(rgb); });
 }
 function next() { const t = queue.next(pool()); playTrack(t); }
@@ -104,7 +110,7 @@ function togglePlay() { unlockAudio(); if (!cur) return shuffleAll(); if (audio.
 audio.addEventListener('play', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; playing = true; renderPlayer(); renderLists(); });
 audio.addEventListener('pause', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; playing = false; renderPlayer(); renderLists(); });
 audio.addEventListener('ended', () => { if (audio.src === SILENT) return; next(); });
-audio.addEventListener('timeupdate', updateProgress);
+audio.addEventListener('timeupdate', () => { updateProgress(); maybePrefetch(); });
 audio.addEventListener('loadedmetadata', updateProgress);
 
 function setMediaSession(t) {
@@ -214,6 +220,8 @@ function libView() {
   v.append(h('div', { class: 'count' }, h('span', { id: 'count' }, list.length + (list.length === 1 ? ' canción' : ' canciones')), filterActive() ? h('button', { class: 'link', onclick: clearFilter }, 'Quitar filtros') : null));
   if (!list.length) v.append(h('div', { class: 'empty' }, 'Ninguna canción cumple todos los filtros.', h('br'), 'Quita alguno para ver más.'));
   else { v.append(h('button', { class: 'hero', onclick: shuffleAll, style: 'margin:6px 0 10px' }, svg(ICON.shuffle), 'Aleatorio')); [...list].sort((a, b) => (a.artist || '').localeCompare(b.artist || '', 'es') || a.title.localeCompare(b.title, 'es')).forEach((t) => v.append(trackRow(t))); }
+  const used = source.stats?.().bytes;
+  if (used) v.append(h('p', { class: 'sub', style: 'margin-top:18px;text-align:center' }, 'Datos descargados en esta visita: ' + (used / 1048576).toFixed(1) + ' MB'));
   return v;
 }
 
