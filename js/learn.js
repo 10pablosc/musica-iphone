@@ -26,7 +26,7 @@ export function metaScore(a, b) {
 export function createLearner(storage, rand = Math.random) {
   let data = { v: 1, plays: {}, skips: {}, links: {}, recent: [] };
   try { const d = JSON.parse(storage.getItem('mi.learn') || 'null'); if (d && d.v === 1) data = { ...data, ...d }; } catch { /* start fresh */ }
-  let session = { on: false, accepted: [], skipped: [] };
+  let session = { on: false, accepted: [], skipped: [] }; // on = related songs decide the order; links are learned in every session
 
   const save = () => {
     const keys = Object.keys(data.links);
@@ -40,14 +40,14 @@ export function createLearner(storage, rand = Math.random) {
   };
 
   return {
-    // a session starts when you pick a song (radio=true: related songs follow) or press shuffle (radio=false: nothing is linked)
+    // a session starts when you pick a song (radio=true: related songs follow) or press shuffle (radio=false: random order, links are still learned)
     startSession(radio) { session = { on: !!radio, accepted: [], skipped: [] }; },
     get session() { return session; },
     // you listened enough to this song
     accept(file) {
       data.plays[file] = (data.plays[file] || 0) + 1;
       data.recent = [file, ...data.recent.filter((f) => f !== file)].slice(0, 30);
-      if (session.on && !session.accepted.includes(file)) {
+      if (!session.accepted.includes(file)) {
         session.accepted.forEach((o) => { data.links[key(o, file)] = link(o, file) + 1; });
         session.accepted.push(file);
       }
@@ -56,7 +56,7 @@ export function createLearner(storage, rand = Math.random) {
     // you left the song early
     skip(file) {
       data.skips[file] = (data.skips[file] || 0) + 1;
-      if (session.on && !session.skipped.includes(file)) session.skipped.push(file);
+      if (!session.skipped.includes(file)) session.skipped.push(file);
       save();
     },
     link,

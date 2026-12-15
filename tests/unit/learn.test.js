@@ -20,12 +20,12 @@ test('a skipped song is never linked, but later songs still link with the earlie
   assert.equal(L.link('a', 'b'), 0); assert.equal(L.link('b', 'c'), 0); assert.equal(L.link('a', 'c'), 1);
 });
 
-test('a new session does not link with the previous one; shuffle sessions link nothing', () => {
+test('a new session does not link with the previous one; shuffle sessions also learn links', () => {
   const L = createLearner(mem(), fixedRand);
   L.startSession(true); L.accept('a'); L.startSession(true); L.accept('b');
   assert.equal(L.link('a', 'b'), 0);
   L.startSession(false); L.accept('c'); L.accept('d');
-  assert.equal(L.link('c', 'd'), 0);
+  assert.equal(L.link('c', 'd'), 1);
 });
 
 test('links grow with repetition and persist between visits', () => {
