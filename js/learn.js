@@ -6,7 +6,8 @@
 // Session = from the moment you pick a song (or press shuffle) until the next pick. Every song you listened to with
 // good engagement is linked with EVERY earlier good one of the session, stronger the better both were.
 // Also watched: how often you finish a song, total time, how recent it was (old listens count less), time of day.
-import { eraOf } from './logic.js';
+import { eraOf, normalize } from './logic.js';
+const art = (t) => normalize(t.artist); // "Bebé" = "bebe" = "BEBE"
 
 const ORDER = ['old', 'e90', 'e00', 'e10', 'e18'];
 export const MIN_LISTEN = 5;           // seconds before a leave counts as a real play (below: a "skip" with e = -1)
@@ -30,7 +31,7 @@ export function engagement(f, rewinds = 0) {
 // Closeness from library data only (artist, categories, genre, era).
 export function metaScore(a, b) {
   let s = 0;
-  if ((a.artist || '') && a.artist === b.artist) s += 2;
+  if (art(a) && art(a) === art(b)) s += 2;
   s += (a.cats || []).filter((c) => (b.cats || []).includes(c)).length;
   if ((a.gen || []).some((g) => (b.gen || []).includes(g))) s += 1.5;
   const ea = ORDER.indexOf(eraOfTrack(a)), eb = ORDER.indexOf(eraOfTrack(b));
@@ -66,12 +67,12 @@ export function createLearner(storage, rand = Math.random, now = () => Date.now(
     const prof = new Map(); const add = (k, v) => prof.set(k, (prof.get(k) || 0) + v);
     for (const t of tracks) {
       const a = aff(t.file); if (!a) continue;
-      add('a:' + (t.artist || ''), a); (t.gen || []).forEach((g) => add('g:' + g, a)); add('e:' + eraOfTrack(t), a * 0.5); (t.cats || []).forEach((c) => add('c:' + c, a * 0.7));
+      add('a:' + art(t), a); (t.gen || []).forEach((g) => add('g:' + g, a)); add('e:' + eraOfTrack(t), a * 0.5); (t.cats || []).forEach((c) => add('c:' + c, a * 0.7));
     }
     return prof;
   }
   const taste = (prof, t) => {
-    const raw = (prof.get('a:' + (t.artist || '')) || 0) + 0.6 * (t.gen || []).reduce((x, g) => x + (prof.get('g:' + g) || 0), 0) + (prof.get('e:' + eraOfTrack(t)) || 0) + 0.5 * (t.cats || []).reduce((x, c) => x + (prof.get('c:' + c) || 0), 0) + 0.5 * aff(t.file);
+    const raw = (prof.get('a:' + art(t)) || 0) + 0.6 * (t.gen || []).reduce((x, g) => x + (prof.get('g:' + g) || 0), 0) + (prof.get('e:' + eraOfTrack(t)) || 0) + 0.5 * (t.cats || []).reduce((x, c) => x + (prof.get('c:' + c) || 0), 0) + 0.5 * aff(t.file);
     return Math.tanh(raw / 6) * 3; // -3..3
   };
   const hourBonus = (t) => { const r = rec(t.file); if (!r || !r.h) return 0; const sum = r.h.reduce((a, b) => a + b, 0); return sum ? 0.8 * (r.h[bucketOf(new Date(now()))] / sum - 0.25) : 0; };
@@ -115,7 +116,7 @@ export function createLearner(storage, rand = Math.random, now = () => Date.now(
         let rel = 0;
         if (wsum) good.forEach((i) => { const b = byFile.get(i.file); rel += i.e * (metaScore(b, t) + 3 * link(b.file, t.file)); });
         if (wsum) rel /= wsum;
-        const sameArtist = good.filter((i) => (byFile.get(i.file).artist || '') === (t.artist || '')).length; // do not play only one artist
+        const sameArtist = good.filter((i) => art(byFile.get(i.file)) === art(t)).length; // do not play only one artist
         if (sameArtist >= 2) rel -= 1.5 * sameArtist;
         bad.forEach((i) => { rel -= 0.5 * Math.abs(i.e) * metaScore(byFile.get(i.file), t) / bad.length; });
         const tst = taste(prof, t) + hourBonus(t) + (rec(t.file) ? 0 : 0.3); // unknown songs get a little curiosity bonus

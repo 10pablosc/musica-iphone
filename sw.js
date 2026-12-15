@@ -1,5 +1,5 @@
 // Caches only the app shell (same-origin). Music, covers and Google requests are never cached here.
-const VERSION = '226b1d8efd';
+const VERSION = '07e4591d87';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/learn.js', 'js/drive.js', 'js/demo.js', 'js/config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open('shell-' + VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
