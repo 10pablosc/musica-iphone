@@ -159,7 +159,7 @@ function filterSummary() {
   if (filter.cats.length) parts.push(filter.cats.join(', '));
   if (filter.eras.length) parts.push(filter.eras.map((id) => (lib.eras || ERAS).find((e) => e[0] === id)?.[1] || id).join(', '));
   if (filter.genres.length) parts.push(filter.genres.map((id) => lib.genres.find((g) => g[0] === id)?.[1] || id).join(', '));
-  if (filter.noArtists.length) parts.push(filter.noArtists.length + ' artistas apagados');
+  if (filter.noArtists.length) parts.push(filter.noArtists.length + (filter.noArtists.length === 1 ? ' artista apagado' : ' artistas apagados'));
   return parts.join(' · ');
 }
 function clearFilter() { filter = emptyFilter(); changeFilter(); }
@@ -295,6 +295,11 @@ function boot() {
   root.replaceChildren(); buildPlayers(); root.append(tabbar());
   // drop saved filter values that no longer exist in the library
   filter.cats = filter.cats.filter((c) => c === '' || lib.cats.includes(c));
+  filter.eras = filter.eras.filter((id) => (lib.eras || ERAS).some((e) => e[0] === id));
+  filter.genres = filter.genres.filter((id) => lib.genres.some((g) => g[0] === id));
+  const artists = new Set(tracks.map((t) => t.artist || ''));
+  filter.noArtists = filter.noArtists.filter((a) => artists.has(a));
+  saveFilter();
   renderView();
   document.body.dataset.ready = '1';
 }

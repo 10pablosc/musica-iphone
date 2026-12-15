@@ -121,3 +121,12 @@ test('without demo and without session only the login screen shows and no Drive 
   assert.equal(hits.length, 0);
   await page.unroute(/googleapis|accounts\.google/);
 });
+
+test('stale saved filter values are ignored and cleaned on start', async () => {
+  await fresh();
+  await page.evaluate(() => localStorage.setItem('mi.filter', JSON.stringify({ cats: ['Fantasma'], eras: ['zzz'], genres: ['nope'], noArtists: ['Nadie'] })));
+  await page.reload(); await page.waitForSelector('body[data-ready="1"]');
+  await page.tap('.tabbar [data-tab="lib"]');
+  assert.ok(Number((await page.locator('#count').innerText()).match(/\d+/)[0]) > 30);
+  assert.equal(await page.evaluate(() => { const f = JSON.parse(localStorage.getItem('mi.filter')); return f.cats.length + f.eras.length + f.genres.length + f.noArtists.length; }), 0);
+});
