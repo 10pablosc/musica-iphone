@@ -4,3 +4,4 @@ playwright-report/
 *.log
 .env
 library.local.json
+tools/watch.log
