@@ -4,6 +4,11 @@ import { eraOf } from './logic.js';
 const API = 'https://www.googleapis.com/drive/v3';
 const GIS = 'https://accounts.google.com/gsi/client';
 
+const LOGIN_ERRORS = {
+  popup_failed_to_open: 'Tu navegador bloqueó la ventana de Google. Permite las ventanas emergentes de esta página y vuelve a pulsar.',
+  popup_closed: 'Cerraste la ventana de Google antes de terminar. Vuelve a pulsar Entrar.',
+};
+
 export function driveError(status) {
   const msg = status === 0 ? 'Sin conexión con Drive'
     : status === 401 ? 'La sesión de Google ha caducado'
@@ -52,7 +57,7 @@ export function createDriveSource(config) {
         localStorage.setItem('mi.signed', '1');
         ok();
       };
-      client.error_callback = (e) => fail(new Error(e.type || 'login'));
+      client.error_callback = (e) => fail(new Error(LOGIN_ERRORS[e?.type] || 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.'));
       client.requestAccessToken({ prompt: silent ? '' : 'select_account' });
     });
   }
