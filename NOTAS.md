@@ -18,3 +18,7 @@
 - Funciona: login, 391 de 392 canciones, carátulas, reproducción (~2 s hasta sonar), barra de progreso.
 - Fallo 1 (arreglado): «Tengo un Ángel - Alex Rodríguez» no aparecía porque la tilde está escrita distinta en Drive y en library.json. Ahora se normalizan (NFC). Con test.
 - Fallo 2 (arreglado): al saltar 6 canciones seguidas se descargaban las 6 enteras (~6 MB cada una). Ahora la descarga de una canción saltada se cancela (AbortController). Con test.
+- Probado con el Drive real y sin fallos: búsqueda (100 ms, con tildes), filtros por género, 391 filas en la biblioteca, reproductor grande, barra de posición, paso automático a la siguiente (0,6 s, ya pre-descargada), Media Session activa, diseño de ordenador con carátulas reales.
+- Hallazgo: tras recargar hay que pulsar «Continuar» (Google no renueva la sesión sin un toque). No tiene arreglo desde la app.
+- Atajos de teclado en ordenador: Espacio = pausa/reproducir, Mayús+→ / Mayús+← = siguiente/anterior.
+- Nota: GitHub Pages cachea los archivos unos 10 min; tras publicar, el navegador puede tardar en coger la versión nueva.

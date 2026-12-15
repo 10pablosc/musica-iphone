@@ -111,6 +111,12 @@ function togglePlay() { unlockAudio(); if (!cur) return shuffleAll(); if (audio.
 audio.addEventListener('play', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; playing = true; renderPlayer(); renderLists(); });
 audio.addEventListener('pause', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; playing = false; renderPlayer(); renderLists(); });
 audio.addEventListener('ended', () => { if (audio.src === SILENT) return; next(); });
+document.addEventListener('keydown', (e) => { // keyboard shortcuts on the computer
+  if (!cur || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea,select')) return;
+  if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); togglePlay(); }
+  else if (e.key === 'ArrowRight' && e.shiftKey) { e.preventDefault(); next(); }
+  else if (e.key === 'ArrowLeft' && e.shiftKey) { e.preventDefault(); prev(); }
+});
 audio.addEventListener('timeupdate', () => { updateProgress(); maybePrefetch(); });
 audio.addEventListener('loadedmetadata', updateProgress);
 
