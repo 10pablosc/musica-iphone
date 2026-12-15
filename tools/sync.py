@@ -17,6 +17,12 @@ import re
 import shutil
 import sys
 import unicodedata
+
+for _s in (sys.stdout, sys.stderr):  # file names with accents must never crash the printing
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 from pathlib import Path
 
 AUDIO = {".mp3", ".m4a", ".flac", ".wav", ".ogg"}
