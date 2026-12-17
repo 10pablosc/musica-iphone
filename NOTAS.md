@@ -33,5 +33,5 @@
 - Se guarda por canción: nº escuchas, suma de engagement, completas, segundos, última vez, franja horaria (madrugada/mañana/tarde/noche). Las escuchas antiguas pierden peso (vida media 60 días).
 - Siguiente canción: radio = relacionadas primero; aleatorio con filtro = tus gustos primero (artista/género/época/categoría) y relacionadas después, con algo de variedad y bonus a lo nuevo.
 - Inicio: "Para ti", "Lo que más escuchas", "Vuelve a escuchar". Todo local (localStorage `mi.learn`, v2; el formato antiguo se ignora).
-- Botones ±10 s en el reproductor, flechas ←/→ del teclado y seekbackward/seekforward del Media Session (pantalla de bloqueo/coche).
+- Botones ±10 s en el reproductor, flechas ←/→ del teclado (NO en el Media Session: iOS cambiaría anterior/siguiente por ±10 s en bloqueo y CarPlay).
 - Sin probar en iPhone real.

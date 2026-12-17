@@ -160,7 +160,7 @@ function setMediaSession(t) {
   const set = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} };
   set('play', () => audio.play()); set('pause', () => audio.pause()); set('nexttrack', next); set('previoustrack', prev);
   set('seekto', (d) => { if (d.seekTime != null) audio.currentTime = d.seekTime; });
-  set('seekbackward', () => seekBy(-10)); set('seekforward', () => seekBy(10));
+  // NOT seekbackward/seekforward: iOS then replaces the previous/next buttons (lock screen, CarPlay) with +-10 s ones
 }
 
 // ---------- UI pieces ----------
